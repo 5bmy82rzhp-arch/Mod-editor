@@ -1,0 +1,1355 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Evertech Scratch — Конструктор Lua-модов для Evertech Sandbox</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- JSZip for packaging mods into .zip -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <!-- Font Awesome for crisp engineering & block icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #0f172a;
+      color: #f8fafc;
+      overflow-x: hidden;
+    }
+
+    .font-mono-code {
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    /* Blueprint grid background for workspace */
+    .blueprint-grid {
+      background-color: #131c2e;
+      background-image: 
+        linear-gradient(to right, rgba(56, 189, 248, 0.06) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(56, 189, 248, 0.06) 1px, transparent 1px),
+        linear-gradient(to right, rgba(56, 189, 248, 0.12) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(56, 189, 248, 0.12) 1px, transparent 1px);
+      background-size: 20px 20px, 20px 20px, 100px 100px, 100px 100px;
+    }
+
+    /* Scratch-like block shapes & shadows */
+    .scratch-block {
+      position: relative;
+      border-radius: 8px;
+      box-shadow: 0 3px 0 rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+      transition: transform 0.12s ease, box-shadow 0.12s ease;
+      user-select: none;
+    }
+
+    .scratch-block:hover {
+      filter: brightness(1.05);
+    }
+
+    .scratch-hat {
+      border-top-left-radius: 22px;
+      border-top-right-radius: 22px;
+      border-bottom-left-radius: 6px;
+      border-bottom-right-radius: 6px;
+    }
+
+    /* Notch effect at top & bottom of stack blocks */
+    .scratch-stack::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 16px;
+      width: 24px;
+      height: 4px;
+      background: rgba(0, 0, 0, 0.28);
+      border-bottom-left-radius: 4px;
+      border-bottom-right-radius: 4px;
+    }
+
+    .scratch-input {
+      background: rgba(15, 23, 42, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      color: #ffffff;
+      border-radius: 999px;
+      padding: 1px 8px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.78rem;
+      outline: none;
+      transition: border-color 0.15s, background 0.15s;
+    }
+
+    .scratch-input:focus {
+      background: rgba(15, 23, 42, 0.95);
+      border-color: #38bdf8;
+      box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.3);
+    }
+
+    /* Custom Scrollbar */
+    ::-webkit-scrollbar {
+      width: 7px;
+      height: 7px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0f172a;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #334155;
+      border-radius: 4px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #475569;
+    }
+
+    /* Dropzone highlight */
+    .drop-active {
+      outline: 2px dashed #38bdf8;
+      background-color: rgba(56, 189, 248, 0.08);
+    }
+
+    /* Lua Syntax Highlighting */
+    .lua-kw { color: #f472b6; font-weight: 600; }
+    .lua-fn { color: #38bdf8; }
+    .lua-str { color: #a3e635; }
+    .lua-num { color: #fbbf24; }
+    .lua-com { color: #64748b; font-style: italic; }
+    .lua-api { color: #c084fc; font-weight: 500; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Top Header / Navbar -->
+  <header class="bg-slate-900/95 border-b border-slate-800 px-4 py-3 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-30 backdrop-blur">
+    <!-- Brand -->
+    <div class="flex items-center gap-3">
+      <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-500 to-orange-600 flex items-center justify-center shadow-lg shadow-orange-500/20">
+        <i class="fa-solid fa-gears text-white text-lg"></i>
+      </div>
+      <div>
+        <div class="flex items-center gap-2">
+          <h1 class="font-extrabold text-lg tracking-tight text-white">Evertech <span class="text-amber-400">Scratch</span></h1>
+          <span class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-400 border border-sky-500/30">Lua API v1.x</span>
+        </div>
+        <p class="text-xs text-slate-400">Визуальный конструктор модов для Evertech Sandbox</p>
+      </div>
+    </div>
+
+    <!-- Preset Templates & Workspace Controls -->
+    <div class="flex flex-wrap items-center gap-2">
+      <div class="flex items-center bg-slate-800/90 border border-slate-700 rounded-xl px-2.5 py-1.5">
+        <i class="fa-solid fa-wand-magic-sparkles text-amber-400 text-xs mr-2"></i>
+        <select id="presetSelect" class="bg-transparent text-xs font-medium text-slate-200 outline-none cursor-pointer pr-2">
+          <option value="" class="bg-slate-900">-- Загрузить готовый шаблон --</option>
+          <option value="thruster" class="bg-slate-900">🚀 Турбина / Ускоритель на клавишу W</option>
+          <option value="stabilizer" class="bg-slate-900">🧭 Авто-стабилизатор / Гироскоп</option>
+          <option value="spawner" class="bg-slate-900">🧱 Спавнер и покраска блоков по клику</option>
+          <option value="piston_door" class="bg-slate-900">🚪 Умный поршень / Авто-дверь</option>
+        </select>
+        <button id="loadPresetBtn" class="ml-1 px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs transition cursor-pointer">
+          Загрузить
+        </button>
+      </div>
+
+      <button id="undoBtn" title="Отменить последнее действие" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium border border-slate-700 flex items-center gap-1.5 transition cursor-pointer">
+        <i class="fa-solid fa-rotate-left"></i>
+        <span class="hidden sm:inline">Назад</span>
+      </button>
+
+      <button id="clearBtn" title="Очистить рабочую область" class="px-3 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-400 text-xs font-medium border border-rose-500/30 flex items-center gap-1.5 transition cursor-pointer">
+        <i class="fa-solid fa-trash-can"></i>
+        <span class="hidden sm:inline">Очистить</span>
+      </button>
+
+      <a href="https://evertechsandbox.com/evertech/docs/" target="_blank" rel="noopener noreferrer" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-sky-400 text-xs font-medium border border-slate-700 flex items-center gap-1.5 transition">
+        <i class="fa-solid fa-book"></i>
+        <span class="hidden md:inline">Документация API</span>
+      </a>
+    </div>
+  </header>
+
+  <!-- Main 3-Column Workspace -->
+  <main class="flex-1 grid grid-cols-1 lg:grid-cols-12 min-h-[calc(100vh-65px)]">
+    
+    <!-- LEFT COLUMN: Block Palette -->
+    <aside class="lg:col-span-4 xl:col-span-3 bg-slate-900 border-b lg:border-b-0 lg:border-r border-slate-800 flex flex-col max-h-[55vh] lg:max-h-[calc(100vh-65px)]">
+      <!-- Category Tabs -->
+      <div class="p-2.5 border-b border-slate-800 grid grid-cols-3 gap-1.5 bg-slate-900/60" id="categoryTabs">
+        <!-- Populated by JS -->
+      </div>
+
+      <!-- Search Filter -->
+      <div class="px-3 py-2 border-b border-slate-800/80">
+        <div class="relative">
+          <i class="fa-solid fa-magnifying-glass text-slate-500 text-xs absolute left-3 top-1/2 -translate-y-1/2"></i>
+          <input id="blockSearch" type="text" placeholder="Поиск блока или функции API..." class="w-full bg-slate-800/80 border border-slate-700 rounded-lg pl-8 pr-3 py-1.5 text-xs text-slate-200 placeholder-slate-500 outline-none focus:border-sky-500" />
+        </div>
+      </div>
+
+      <!-- Draggable Palette List -->
+      <div id="paletteContainer" class="flex-1 overflow-y-auto p-3 space-y-2.5">
+        <!-- Populated by JS -->
+      </div>
+
+      <div class="p-2.5 bg-slate-950/60 border-t border-slate-800 text-[11px] text-slate-400 flex items-center gap-2">
+        <i class="fa-solid fa-circle-info text-sky-400"></i>
+        <span>Перетащите блок в центр или нажмите <b>«+»</b> для добавления.</span>
+      </div>
+    </aside>
+
+    <!-- CENTER COLUMN: Interactive Assembly Canvas -->
+    <section class="lg:col-span-4 xl:col-span-5 blueprint-grid relative flex flex-col min-h-[50vh] lg:max-h-[calc(100vh-65px)]">
+      <!-- Workspace Sub-header -->
+      <div class="px-4 py-2.5 bg-slate-900/75 backdrop-blur border-b border-slate-800/80 flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
+          <span class="text-xs font-semibold uppercase tracking-wider text-slate-300">Рабочая область скрипта</span>
+        </div>
+        <span id="blockCountBadge" class="text-xs px-2 py-0.5 rounded-md bg-slate-800 text-slate-400 font-mono-code">0 блоков</span>
+      </div>
+
+      <!-- Drop Zone & Block Tree -->
+      <div id="workspaceCanvas" class="flex-1 overflow-y-auto p-4 sm:p-6 space-y-3 transition-all"
+           ondragover="handleWorkspaceDragOver(event)"
+           ondragleave="handleWorkspaceDragLeave(event)"
+           ondrop="handleWorkspaceDrop(event, null)">
+        <!-- Rendered blocks go here -->
+      </div>
+    </section>
+
+    <!-- RIGHT COLUMN: Live Lua Code & Export Panel -->
+    <aside class="lg:col-span-4 xl:col-span-4 bg-slate-900 border-t lg:border-t-0 lg:border-l border-slate-800 flex flex-col lg:max-h-[calc(100vh-65px)]">
+      
+      <!-- Mod Metadata Card -->
+      <div class="p-3.5 border-b border-slate-800 bg-slate-900/90 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
+            <i class="fa-solid fa-box-archive text-amber-400"></i> Параметры мода
+          </span>
+          <span class="text-[11px] text-slate-500 font-mono-code">main.lua + mod.json</span>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-[10px] uppercase text-slate-400 mb-0.5">Название мода</label>
+            <input id="modNameInput" type="text" value="MyEvertechMod" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white font-mono-code focus:border-amber-400 outline-none" />
+          </div>
+          <div>
+            <label class="block text-[10px] uppercase text-slate-400 mb-0.5">Автор</label>
+            <input id="modAuthorInput" type="text" value="Engineer" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:border-amber-400 outline-none" />
+          </div>
+        </div>
+      </div>
+
+      <!-- Action Buttons: Copy & Export ZIP -->
+      <div class="p-3 border-b border-slate-800 bg-slate-950/40 flex flex-wrap gap-2">
+        <button id="copyCodeBtn" class="flex-1 py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-[0.99] text-white font-semibold text-xs border border-slate-600 flex items-center justify-center gap-2 transition cursor-pointer shadow">
+          <i class="fa-regular fa-copy text-sky-400"></i>
+          <span>Скопировать Lua</span>
+        </button>
+
+        <button id="exportZipBtn" class="flex-1 py-2.5 px-3 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 active:scale-[0.99] text-slate-950 font-extrabold text-xs flex items-center justify-center gap-2 transition cursor-pointer shadow-lg shadow-emerald-500/20">
+          <i class="fa-solid fa-file-zipper"></i>
+          <span>Экспорт в .ZIP</span>
+        </button>
+
+        <button id="downloadLuaBtn" title="Скачать только main.lua" class="py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs border border-slate-700 flex items-center justify-center transition cursor-pointer">
+          <i class="fa-solid fa-download"></i>
+        </button>
+      </div>
+
+      <!-- Live Code Viewer Header -->
+      <div class="px-3.5 py-2 bg-slate-950 border-b border-slate-800 flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span>
+          <span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span>
+          <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
+          <span class="text-xs font-mono-code text-slate-400 ml-1">main.lua</span>
+        </div>
+        <span id="lineCountLabel" class="text-[11px] font-mono-code text-slate-500">0 строк</span>
+      </div>
+
+      <!-- Highlighted Code Output -->
+      <div class="flex-1 overflow-auto bg-[#0b1120] p-3 font-mono-code text-xs leading-relaxed relative">
+        <pre id="luaCodeOutput" class="whitespace-pre-wrap break-words text-slate-200"></pre>
+      </div>
+
+      <!-- Quick API Hint Footer -->
+      <div class="p-3 bg-slate-900 border-t border-slate-800 text-[11px] text-slate-400">
+        <div class="font-semibold text-slate-300 mb-0.5"><i class="fa-solid fa-lightbulb text-amber-400 mr-1"></i> Куда кидать ZIP?</div>
+        Распакуйте архив в папку <code class="text-sky-400 bg-slate-800 px-1 rounded">Mods/</code> в директории игры Evertech Sandbox.
+      </div>
+    </aside>
+  </main>
+
+  <!-- Toast Notification Container -->
+  <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <script>
+    /**
+     * =========================================================================
+     * EVERTECH SANDBOX VISUAL SCRATCH-LIKE MOD BUILDER
+     * Complete block definitions, workspace tree engine, Lua compiler & ZIP export
+     * =========================================================================
+     */
+
+    // 1. CATEGORIES CONFIGURATION (Scratch color palette)
+    const CATEGORIES = [
+      { id: 'events',  name: 'События',   icon: 'fa-bolt',          color: 'bg-amber-500',   border: 'border-amber-300',   badge: 'text-amber-400' },
+      { id: 'blocks',  name: 'Блоки/Мир', icon: 'fa-cube',          color: 'bg-blue-600',    border: 'border-blue-400',    badge: 'text-blue-400' },
+      { id: 'physics', name: 'Физика',    icon: 'fa-gauge-high',    color: 'bg-purple-600',  border: 'border-purple-400',  badge: 'text-purple-400' },
+      { id: 'player',  name: 'Игрок/UI',  icon: 'fa-gamepad',       color: 'bg-emerald-600', border: 'border-emerald-400', badge: 'text-emerald-400' },
+      { id: 'control', name: 'Логика',    icon: 'fa-code-branch',   color: 'bg-orange-600',  border: 'border-orange-400',  badge: 'text-orange-400' },
+      { id: 'math',    name: 'Переменные',icon: 'fa-calculator',    color: 'bg-teal-600',    border: 'border-teal-400',    badge: 'text-teal-400' }
+    ];
+
+    // 2. BLOCK DEFINITIONS (Evertech Sandbox Lua API)
+    const BLOCK_DEFS = {
+      // --- EVENTS (Hat Blocks / C-Wrappers) ---
+      onStart: {
+        category: 'events',
+        type: 'hat',
+        label: 'Когда мод запущен',
+        apiHint: 'function onStart()',
+        inputs: [],
+        compile: (b, indent, bodyLua) => `${indent}function onStart()\n${bodyLua || indent + '  -- инициализация\n'}${indent}end\n`
+      },
+      onUpdate: {
+        category: 'events',
+        type: 'hat',
+        label: 'Каждый кадр (dt)',
+        apiHint: 'function onUpdate(dt)',
+        inputs: [],
+        compile: (b, indent, bodyLua) => `${indent}function onUpdate(dt)\n${bodyLua || indent + '  -- обновление каждый кадр\n'}${indent}end\n`
+      },
+      onFixedUpdate: {
+        category: 'events',
+        type: 'hat',
+        label: 'Физический тик (dt)',
+        apiHint: 'function onFixedUpdate(dt)',
+        inputs: [],
+        compile: (b, indent, bodyLua) => `${indent}function onFixedUpdate(dt)\n${bodyLua || indent + '  -- расчёт физики\n'}${indent}end\n`
+      },
+      onBlockInteract: {
+        category: 'events',
+        type: 'hat',
+        label: 'При взаимодействии с блоком',
+        apiHint: 'function onBlockInteract(block)',
+        inputs: [{ name: 'varName', default: 'block', width: 'w-16' }],
+        compile: (b, indent, bodyLua) => `${indent}function onBlockInteract(${b.values.varName})\n${bodyLua || indent + '  -- игрок нажал E на блок\n'}${indent}end\n`
+      },
+      onButtonPress: {
+        category: 'events',
+        type: 'hat',
+        label: 'При нажатии кнопки ID',
+        apiHint: 'function onButtonPress(id)',
+        inputs: [{ name: 'btnId', default: '1', width: 'w-12' }],
+        compile: (b, indent, bodyLua) => `${indent}function onButtonPress(id)\n${indent}  if id == ${b.values.btnId} then\n${bodyLua || indent + '    -- действие кнопки\n'}${indent}  end\n${indent}end\n`
+      },
+      onPlayerJoin: {
+        category: 'events',
+        type: 'hat',
+        label: 'Когда игрок вошёл в мир',
+        apiHint: 'function onPlayerJoin(player)',
+        inputs: [{ name: 'playerVar', default: 'player', width: 'w-16' }],
+        compile: (b, indent, bodyLua) => `${indent}function onPlayerJoin(${b.values.playerVar})\n${bodyLua || indent + '  -- приветствие игрока\n'}${indent}end\n`
+      },
+
+      // --- BLOCKS & WORLD ---
+      getBlock: {
+        category: 'blocks',
+        type: 'stack',
+        label: 'Получить блок',
+        apiHint: 'world.getBlock(id)',
+        inputs: [
+          { name: 'varName', default: 'myBlock', width: 'w-20', prefix: 'в' },
+          { name: 'id', default: '1', width: 'w-14', prefix: 'ID:' }
+        ],
+        compile: (b, indent) => `${indent}local ${b.values.varName} = world.getBlock(${b.values.id})\n`
+      },
+      spawnBlock: {
+        category: 'blocks',
+        type: 'stack',
+        label: 'Создать блок',
+        apiHint: 'world.spawnBlock(name, x, y, z)',
+        inputs: [
+          { name: 'name', default: '"MetalBlock"', width: 'w-28', prefix: 'тип:' },
+          { name: 'x', default: '0', width: 'w-12', prefix: 'X:' },
+          { name: 'y', default: '5', width: 'w-12', prefix: 'Y:' },
+          { name: 'z', default: '0', width: 'w-12', prefix: 'Z:' }
+        ],
+        compile: (b, indent) => `${indent}world.spawnBlock(${b.values.name}, ${b.values.x}, ${b.values.y}, ${b.values.z})\n`
+      },
+      setColor: {
+        category: 'blocks',
+        type: 'stack',
+        label: 'Покрасить блок',
+        apiHint: 'block.setColor(r, g, b)',
+        inputs: [
+          { name: 'target', default: 'block', width: 'w-16', prefix: 'блок:' },
+          { name: 'r', default: '255', width: 'w-12', prefix: 'R:' },
+          { name: 'g', default: '120', width: 'w-12', prefix: 'G:' },
+          { name: 'b', default: '0', width: 'w-12', prefix: 'B:' }
+        ],
+        compile: (b, indent) => `${indent}${b.values.target}.setColor(${b.values.r}, ${b.values.g}, ${b.values.b})\n`
+      },
+      getPosition: {
+        category: 'blocks',
+        type: 'stack',
+        label: 'Позиция блока в переменную',
+        apiHint: 'block.getPosition()',
+        inputs: [
+          { name: 'varName', default: 'pos', width: 'w-16', prefix: 'в' },
+          { name: 'target', default: 'block', width: 'w-16', prefix: 'от:' }
+        ],
+        compile: (b, indent) => `${indent}local ${b.values.varName} = ${b.values.target}.getPosition()\n`
+      },
+      setRotation: {
+        category: 'blocks',
+        type: 'stack',
+        label: 'Повернуть блок',
+        apiHint: 'block.setRotation(rx, ry, rz)',
+        inputs: [
+          { name: 'target', default: 'block', width: 'w-16' },
+          { name: 'rx', default: '0', width: 'w-12', prefix: 'RX:' },
+          { name: 'ry', default: '90', width: 'w-12', prefix: 'RY:' },
+          { name: 'rz', default: '0', width: 'w-12', prefix: 'RZ:' }
+        ],
+        compile: (b, indent) => `${indent}${b.values.target}.setRotation(${b.values.rx}, ${b.values.ry}, ${b.values.rz})\n`
+      },
+      destroyBlock: {
+        category: 'blocks',
+        type: 'stack',
+        label: 'Удалить блок',
+        apiHint: 'block.destroy()',
+        inputs: [{ name: 'target', default: 'block', width: 'w-20', prefix: 'цель:' }],
+        compile: (b, indent) => `${indent}${b.values.target}.destroy()\n`
+      },
+      raycast: {
+        category: 'blocks',
+        type: 'stack',
+        label: 'Луч (Raycast)',
+        apiHint: 'world.raycast(origin, dir, dist)',
+        inputs: [
+          { name: 'hitVar', default: 'hit', width: 'w-14', prefix: 'в' },
+          { name: 'origin', default: 'pos', width: 'w-16', prefix: 'старт:' },
+          { name: 'dir', default: 'vec3(0, -1, 0)', width: 'w-24', prefix: 'напр:' },
+          { name: 'dist', default: '10', width: 'w-12', prefix: 'дист:' }
+        ],
+        compile: (b, indent) => `${indent}local ${b.values.hitVar} = world.raycast(${b.values.origin}, ${b.values.dir}, ${b.values.dist})\n`
+      },
+
+      // --- PHYSICS & FORCE ---
+      addForce: {
+        category: 'physics',
+        type: 'stack',
+        label: 'Приложить силу',
+        apiHint: 'block.addForce(fx, fy, fz)',
+        inputs: [
+          { name: 'target', default: 'block', width: 'w-16' },
+          { name: 'fx', default: '0', width: 'w-12', prefix: 'X:' },
+          { name: 'fy', default: '500', width: 'w-14', prefix: 'Y:' },
+          { name: 'fz', default: '0', width: 'w-12', prefix: 'Z:' }
+        ],
+        compile: (b, indent) => `${indent}${b.values.target}.addForce(${b.values.fx}, ${b.values.fy}, ${b.values.fz})\n`
+      },
+      addTorque: {
+        category: 'physics',
+        type: 'stack',
+        label: 'Крутящий момент (Torque)',
+        apiHint: 'block.addTorque(tx, ty, tz)',
+        inputs: [
+          { name: 'target', default: 'block', width: 'w-16' },
+          { name: 'tx', default: '0', width: 'w-12', prefix: 'TX:' },
+          { name: 'ty', default: '150', width: 'w-14', prefix: 'TY:' },
+          { name: 'tz', default: '0', width: 'w-12', prefix: 'TZ:' }
+        ],
+        compile: (b, indent) => `${indent}${b.values.target}.addTorque(${b.values.tx}, ${b.values.ty}, ${b.values.tz})\n`
+      },
+      setVelocity: {
+        category: 'physics',
+        type: 'stack',
+        label: 'Задать скорость',
+        apiHint: 'block.setVelocity(vx, vy, vz)',
+        inputs: [
+          { name: 'target', default: 'block', width: 'w-16' },
+          { name: 'vx', default: '0', width: 'w-12', prefix: 'VX:' },
+          { name: 'vy', default: '10', width: 'w-12', prefix: 'VY:' },
+          { name: 'vz', default: '0', width: 'w-12', prefix: 'VZ:' }
+        ],
+        compile: (b, indent) => `${indent}${b.values.target}.setVelocity(${b.values.vx}, ${b.values.vy}, ${b.values.vz})\n`
+      },
+      motorSpeed: {
+        category: 'physics',
+        type: 'stack',
+        label: 'Мотор: скорость',
+        apiHint: 'motor.setSpeed(speed)',
+        inputs: [
+          { name: 'target', default: 'motor', width: 'w-16' },
+          { name: 'speed', default: '120', width: 'w-16', prefix: 'об/мин:' }
+        ],
+        compile: (b, indent) => `${indent}${b.values.target}.setSpeed(${b.values.speed})\n`
+      },
+      motorTorque: {
+        category: 'physics',
+        type: 'stack',
+        label: 'Мотор: мощность',
+        apiHint: 'motor.setTorque(torque)',
+        inputs: [
+          { name: 'target', default: 'motor', width: 'w-16' },
+          { name: 'torque', default: '1000', width: 'w-16', prefix: 'сила:' }
+        ],
+        compile: (b, indent) => `${indent}${b.values.target}.setTorque(${b.values.torque})\n`
+      },
+      pistonLength: {
+        category: 'physics',
+        type: 'stack',
+        label: 'Поршень: длина',
+        apiHint: 'piston.setLength(len)',
+        inputs: [
+          { name: 'target', default: 'piston', width: 'w-16' },
+          { name: 'len', default: '4.5', width: 'w-14', prefix: 'длина:' }
+        ],
+        compile: (b, indent) => `${indent}${b.values.target}.setLength(${b.values.len})\n`
+      },
+      thrusterPower: {
+        category: 'physics',
+        type: 'stack',
+        label: 'Ускоритель (Thruster): тяга',
+        apiHint: 'thruster.setPower(power)',
+        inputs: [
+          { name: 'target', default: 'thruster', width: 'w-20' },
+          { name: 'power', default: '850', width: 'w-16', prefix: 'тяга:' }
+        ],
+        compile: (b, indent) => `${indent}${b.values.target}.setPower(${b.values.power})\n`
+      },
+
+      // --- PLAYER & UI ---
+      getLocalPlayer: {
+        category: 'player',
+        type: 'stack',
+        label: 'Локальный игрок',
+        apiHint: 'player.getLocal()',
+        inputs: [{ name: 'varName', default: 'p', width: 'w-16', prefix: 'в' }],
+        compile: (b, indent) => `${indent}local ${b.values.varName} = player.getLocal()\n`
+      },
+      getPlayerPos: {
+        category: 'player',
+        type: 'stack',
+        label: 'Координаты игрока',
+        apiHint: 'player.getPosition()',
+        inputs: [
+          { name: 'varName', default: 'pPos', width: 'w-16', prefix: 'в' },
+          { name: 'target', default: 'p', width: 'w-14', prefix: 'игрок:' }
+        ],
+        compile: (b, indent) => `${indent}local ${b.values.varName} = ${b.values.target}.getPosition()\n`
+      },
+      setPlayerPos: {
+        category: 'player',
+        type: 'stack',
+        label: 'Телепортировать игрока',
+        apiHint: 'player.setPosition(x, y, z)',
+        inputs: [
+          { name: 'target', default: 'p', width: 'w-14' },
+          { name: 'x', default: '0', width: 'w-12', prefix: 'X:' },
+          { name: 'y', default: '15', width: 'w-12', prefix: 'Y:' },
+          { name: 'z', default: '0', width: 'w-12', prefix: 'Z:' }
+        ],
+        compile: (b, indent) => `${indent}${b.values.target}.setPosition(${b.values.x}, ${b.values.y}, ${b.values.z})\n`
+      },
+      showMessage: {
+        category: 'player',
+        type: 'stack',
+        label: 'Показать сообщение UI',
+        apiHint: 'ui.showMessage(text)',
+        inputs: [{ name: 'text', default: '"Система активна!"', width: 'w-40' }],
+        compile: (b, indent) => `${indent}ui.showMessage(${b.values.text})\n`
+      },
+      checkKeyVar: {
+        category: 'player',
+        type: 'stack',
+        label: 'Записать клавишу в переменную',
+        apiHint: 'input.getKey(key)',
+        inputs: [
+          { name: 'varName', default: 'isPressed', width: 'w-20', prefix: 'в' },
+          { name: 'key', default: '"W"', width: 'w-14', prefix: 'клавиша:' }
+        ],
+        compile: (b, indent) => `${indent}local ${b.values.varName} = input.getKey(${b.values.key})\n`
+      },
+
+      // --- CONTROL & LOGIC ---
+      ifBlock: {
+        category: 'control',
+        type: 'c-block',
+        label: 'Если',
+        suffix: 'тогда',
+        apiHint: 'if <cond> then ... end',
+        inputs: [{ name: 'cond', default: 'input.getKey("W")', width: 'w-36' }],
+        compile: (b, indent, bodyLua) => `${indent}if ${b.values.cond} then\n${bodyLua || indent + '  -- код условия\n'}${indent}end\n`
+      },
+      ifElseBlock: {
+        category: 'control',
+        type: 'c-block-else',
+        label: 'Если',
+        suffix: 'тогда / иначе',
+        apiHint: 'if <cond> then ... else ... end',
+        inputs: [{ name: 'cond', default: 'input.getKey("W")', width: 'w-36' }],
+        compile: (b, indent, bodyLua, elseLua) => `${indent}if ${b.values.cond} then\n${bodyLua || indent + '  -- если истина\n'}${indent}else\n${elseLua || indent + '  -- иначе\n'}${indent}end\n`
+      },
+      whileBlock: {
+        category: 'control',
+        type: 'c-block',
+        label: 'Пока',
+        suffix: 'повторять',
+        apiHint: 'while <cond> do ... end',
+        inputs: [{ name: 'cond', default: 'count < 10', width: 'w-28' }],
+        compile: (b, indent, bodyLua) => `${indent}while ${b.values.cond} do\n${bodyLua || indent + '  -- тело цикла\n'}${indent}end\n`
+      },
+      forLoop: {
+        category: 'control',
+        type: 'c-block',
+        label: 'Цикл for',
+        apiHint: 'for i = 1, 10 do ... end',
+        inputs: [
+          { name: 'varName', default: 'i', width: 'w-10' },
+          { name: 'start', default: '1', width: 'w-12', prefix: 'от:' },
+          { name: 'stop', default: '10', width: 'w-12', prefix: 'до:' }
+        ],
+        compile: (b, indent, bodyLua) => `${indent}for ${b.values.varName} = ${b.values.start}, ${b.values.stop} do\n${bodyLua || indent + '  -- шаг цикла\n'}${indent}end\n`
+      },
+      timerAccum: {
+        category: 'control',
+        type: 'c-block',
+        label: 'Таймер каждые (сек)',
+        apiHint: 'dt timer accumulator',
+        inputs: [{ name: 'interval', default: '1.0', width: 'w-14' }],
+        compile: (b, indent, bodyLua) => `${indent}_timer = (_timer or 0) + dt\n${indent}if _timer >= ${b.values.interval} then\n${indent}  _timer = 0\n${bodyLua || indent + '  -- срабатывание таймера\n'}${indent}end\n`
+      },
+
+      // --- MATH & VARIABLES ---
+      localVar: {
+        category: 'math',
+        type: 'stack',
+        label: 'Создать переменную',
+        apiHint: 'local var = value',
+        inputs: [
+          { name: 'name', default: 'power', width: 'w-20' },
+          { name: 'val', default: '100', width: 'w-24', prefix: '=' }
+        ],
+        compile: (b, indent) => `${indent}local ${b.values.name} = ${b.values.val}\n`
+      },
+      setVar: {
+        category: 'math',
+        type: 'stack',
+        label: 'Изменить переменную',
+        apiHint: 'var = value',
+        inputs: [
+          { name: 'name', default: 'power', width: 'w-20' },
+          { name: 'val', default: 'power + 10', width: 'w-28', prefix: '=' }
+        ],
+        compile: (b, indent) => `${indent}${b.values.name} = ${b.values.val}\n`
+      },
+      makeVec3: {
+        category: 'math',
+        type: 'stack',
+        label: 'Вектор vec3',
+        apiHint: 'vec3(x, y, z)',
+        inputs: [
+          { name: 'name', default: 'dir', width: 'w-16', prefix: 'в' },
+          { name: 'x', default: '0', width: 'w-12', prefix: 'X:' },
+          { name: 'y', default: '1', width: 'w-12', prefix: 'Y:' },
+          { name: 'z', default: '0', width: 'w-12', prefix: 'Z:' }
+        ],
+        compile: (b, indent) => `${indent}local ${b.values.name} = vec3(${b.values.x}, ${b.values.y}, ${b.values.z})\n`
+      },
+      mathFunc: {
+        category: 'math',
+        type: 'stack',
+        label: 'Математика',
+        apiHint: 'math.sin / cos / abs / clamp',
+        inputs: [
+          { name: 'res', default: 'val', width: 'w-16', prefix: 'в' },
+          { name: 'expr', default: 'math.sin(dt * 5) * 100', width: 'w-36', prefix: '=' }
+        ],
+        compile: (b, indent) => `${indent}local ${b.values.res} = ${b.values.expr}\n`
+      },
+      printLog: {
+        category: 'math',
+        type: 'stack',
+        label: 'Вывести в консоль',
+        apiHint: 'print(msg)',
+        inputs: [{ name: 'msg', default: '"Отладка: OK"', width: 'w-36' }],
+        compile: (b, indent) => `${indent}print(${b.values.msg})\n`
+      }
+    };
+
+    // 3. STATE MANAGEMENT & PRESETS
+    let activeCategory = 'events';
+    let workspaceTree = [];
+    let historyStack = [];
+    let draggedBlockType = null;
+    let draggedExistingId = null;
+
+    function uid() {
+      return 'blk_' + Math.random().toString(36).substr(2, 9);
+    }
+
+    function createBlockInstance(defKey, customValues = {}, children = [], elseChildren = []) {
+      const def = BLOCK_DEFS[defKey];
+      const values = {};
+      def.inputs.forEach(inp => {
+        values[inp.name] = customValues[inp.name] !== undefined ? customValues[inp.name] : inp.default;
+      });
+      return {
+        id: uid(),
+        defKey,
+        values,
+        children,
+        elseChildren
+      };
+    }
+
+    // Built-in Evertech Sandbox Starter Templates
+    const PRESETS = {
+      thruster: () => [
+        createBlockInstance('onStart', {}, [
+          createBlockInstance('getBlock', { varName: 'thruster', id: '12' }),
+          createBlockInstance('showMessage', { text: '"Турбина готова! Зажмите W"' })
+        ]),
+        createBlockInstance('onFixedUpdate', {}, [
+          createBlockInstance('ifElseBlock', { cond: 'input.getKey("W")' }, [
+            createBlockInstance('thrusterPower', { target: 'thruster', power: '1200' }),
+            createBlockInstance('setColor', { target: 'thruster', r: '255', g: '80', b: '0' })
+          ], [
+            createBlockInstance('thrusterPower', { target: 'thruster', power: '0' }),
+            createBlockInstance('setColor', { target: 'thruster', r: '60', g: '70', b: '80' })
+          ])
+        ])
+      ],
+      stabilizer: () => [
+        createBlockInstance('onStart', {}, [
+          createBlockInstance('getBlock', { varName: 'gyro', id: '5' }),
+          createBlockInstance('showMessage', { text: '"Гироскоп-стабилизатор включён"' })
+        ]),
+        createBlockInstance('onFixedUpdate', {}, [
+          createBlockInstance('ifBlock', { cond: 'input.getKey("A")' }, [
+            createBlockInstance('addTorque', { target: 'gyro', tx: '0', ty: '-350', tz: '0' })
+          ]),
+          createBlockInstance('ifBlock', { cond: 'input.getKey("D")' }, [
+            createBlockInstance('addTorque', { target: 'gyro', tx: '0', ty: '350', tz: '0' })
+          ])
+        ])
+      ],
+      spawner: () => [
+        createBlockInstance('onBlockInteract', { varName: 'block' }, [
+          createBlockInstance('getPosition', { varName: 'pos', target: 'block' }),
+          createBlockInstance('setColor', { target: 'block', r: '0', g: '220', b: '140' }),
+          createBlockInstance('forLoop', { varName: 'i', start: '1', stop: '3' }, [
+            createBlockInstance('spawnBlock', { name: '"NeonBlock"', x: 'pos.x', y: 'pos.y + i', z: 'pos.z' })
+          ]),
+          createBlockInstance('showMessage', { text: '"Построена башня из 3 блоков!"' })
+        ])
+      ],
+      piston_door: () => [
+        createBlockInstance('onStart', {}, [
+          createBlockInstance('localVar', { name: 'isOpen', val: 'false' }),
+          createBlockInstance('getBlock', { varName: 'piston', id: '8' })
+        ]),
+        createBlockInstance('onButtonPress', { btnId: '1' }, [
+          createBlockInstance('setVar', { name: 'isOpen', val: 'not isOpen' }),
+          createBlockInstance('ifElseBlock', { cond: 'isOpen' }, [
+            createBlockInstance('pistonLength', { target: 'piston', len: '5.0' }),
+            createBlockInstance('showMessage', { text: '"Шлюз ОТКРЫТ"' })
+          ], [
+            createBlockInstance('pistonLength', { target: 'piston', len: '0.5' }),
+            createBlockInstance('showMessage', { text: '"Шлюз ЗАКРЫТ"' })
+          ])
+        ])
+      ]
+    };
+
+    function saveHistory() {
+      historyStack.push(JSON.stringify(workspaceTree));
+      if (historyStack.length > 25) historyStack.shift();
+    }
+
+    // 4. UI RENDERING: PALETTE & CATEGORIES
+    function renderCategoryTabs() {
+      const container = document.getElementById('categoryTabs');
+      container.innerHTML = CATEGORIES.map(cat => {
+        const isActive = cat.id === activeCategory;
+        return `
+          <button onclick="selectCategory('${cat.id}')"
+            class="px-2 py-2 rounded-lg text-xs font-semibold flex flex-col items-center justify-center gap-1 transition cursor-pointer border ${
+              isActive
+                ? `${cat.color} text-white border-white/30 shadow-md`
+                : 'bg-slate-800/70 hover:bg-slate-800 text-slate-300 border-slate-700/70'
+            }">
+            <i class="fa-solid ${cat.icon} text-xs"></i>
+            <span class="truncate max-w-full text-[11px]">${cat.name}</span>
+          </button>
+        `;
+      }).join('');
+    }
+
+    function selectCategory(catId) {
+      activeCategory = catId;
+      document.getElementById('blockSearch').value = '';
+      renderCategoryTabs();
+      renderPalette();
+    }
+
+    function renderPalette() {
+      const container = document.getElementById('paletteContainer');
+      const query = document.getElementById('blockSearch').value.trim().toLowerCase();
+
+      const entries = Object.entries(BLOCK_DEFS).filter(([key, def]) => {
+        if (query) {
+          return def.label.toLowerCase().includes(query) || def.apiHint.toLowerCase().includes(query) || key.toLowerCase().includes(query);
+        }
+        return def.category === activeCategory;
+      });
+
+      if (entries.length === 0) {
+        container.innerHTML = `<div class="text-center text-xs text-slate-500 py-8">Блоки не найдены</div>`;
+        return;
+      }
+
+      container.innerHTML = entries.map(([key, def]) => {
+        const cat = CATEGORIES.find(c => c.id === def.category);
+        const shapeClass = def.type === 'hat' ? 'scratch-hat' : 'scratch-stack';
+        return `
+          <div draggable="true"
+               ondragstart="handlePaletteDragStart(event, '${key}')"
+               class="scratch-block ${shapeClass} ${cat.color} p-2.5 cursor-grab active:cursor-grabbing group">
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <div class="text-xs font-bold text-white leading-snug">${def.label}</div>
+                <div class="text-[10px] font-mono-code text-white/80 mt-0.5">${def.apiHint}</div>
+              </div>
+              <button onclick="addBlockToRoot('${key}')" title="Добавить в скрипт"
+                class="w-7 h-7 rounded-lg bg-black/25 hover:bg-black/45 text-white flex items-center justify-center transition cursor-pointer shrink-0">
+                <i class="fa-solid fa-plus text-xs"></i>
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // 5. WORKSPACE RENDERING (Recursive C-blocks & Nested Slots)
+    function countAllBlocks(nodes) {
+      let total = 0;
+      for (const n of nodes) {
+        total += 1 + countAllBlocks(n.children || []) + countAllBlocks(n.elseChildren || []);
+      }
+      return total;
+    }
+
+    function renderWorkspace() {
+      const canvas = document.getElementById('workspaceCanvas');
+      const count = countAllBlocks(workspaceTree);
+      document.getElementById('blockCountBadge').textContent = `${count} ${count === 1 ? 'блок' : count < 5 && count > 1 ? 'блока' : 'блоков'}`;
+
+      if (workspaceTree.length === 0) {
+        canvas.innerHTML = `
+          <div class="h-full min-h-[280px] border-2 border-dashed border-slate-700/80 rounded-2xl flex flex-col items-center justify-center text-center p-6 text-slate-400">
+            <div class="w-14 h-14 rounded-2xl bg-slate-800/90 flex items-center justify-center mb-3 text-amber-400 text-2xl shadow-inner">
+              <i class="fa-solid fa-cubes-stacked"></i>
+            </div>
+            <h3 class="text-sm font-bold text-slate-200 mb-1">Рабочая область пуста</h3>
+            <p class="text-xs max-w-xs text-slate-400 mb-4">
+              Перетащите сюда блок события (например, <span class="text-amber-400 font-semibold">Когда мод запущен</span>) из левой панели или выберите готовый шаблон сверху.
+            </p>
+            <button onclick="loadPreset('thruster')" class="px-3.5 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 text-xs font-semibold transition cursor-pointer">
+              <i class="fa-solid fa-rocket mr-1.5"></i> Попробовать пример с турбиной
+            </button>
+          </div>
+        `;
+        updateLuaCode();
+        return;
+      }
+
+      canvas.innerHTML = workspaceTree.map(node => renderBlockNode(node)).join('');
+      updateLuaCode();
+    }
+
+    function renderBlockNode(node) {
+      const def = BLOCK_DEFS[node.defKey];
+      const cat = CATEGORIES.find(c => c.id === def.category);
+      const isContainer = def.type === 'hat' || def.type === 'c-block' || def.type === 'c-block-else';
+      const shapeClass = def.type === 'hat' ? 'scratch-hat' : 'scratch-stack';
+
+      // Render inline editable inputs
+      const inputsHtml = def.inputs.map(inp => {
+        const val = escapeHtmlAttr(node.values[inp.name] ?? inp.default);
+        return `
+          <span class="inline-flex items-center gap-1">
+            ${inp.prefix ? `<span class="text-[11px] text-white/85 font-medium">${inp.prefix}</span>` : ''}
+            <input type="text" value="${val}"
+              oninput="updateBlockValue('${node.id}', '${inp.name}', this.value)"
+              onclick="event.stopPropagation()"
+              class="scratch-input ${inp.width || 'w-20'}" />
+          </span>
+        `;
+      }).join('');
+
+      // Action buttons (Move Up, Move Down, Delete)
+      const controlsHtml = `
+        <div class="flex items-center gap-1 ml-auto pl-2">
+          <button onclick="moveBlock('${node.id}', -1)" title="Вверх" class="w-6 h-6 rounded bg-black/20 hover:bg-black/40 text-white/80 hover:text-white flex items-center justify-center text-[10px] cursor-pointer">
+            <i class="fa-solid fa-chevron-up"></i>
+          </button>
+          <button onclick="moveBlock('${node.id}', 1)" title="Вниз" class="w-6 h-6 rounded bg-black/20 hover:bg-black/40 text-white/80 hover:text-white flex items-center justify-center text-[10px] cursor-pointer">
+            <i class="fa-solid fa-chevron-down"></i>
+          </button>
+          <button onclick="deleteBlock('${node.id}')" title="Удалить блок" class="w-6 h-6 rounded bg-rose-950/50 hover:bg-rose-600 text-white/90 hover:text-white flex items-center justify-center text-[10px] cursor-pointer">
+            <i class="fa-solid fa-xmark"></i>
+          </button>
+        </div>
+      `;
+
+      // Simple Stack Block
+      if (!isContainer) {
+        return `
+          <div draggable="true"
+               ondragstart="handleExistingDragStart(event, '${node.id}')"
+               class="scratch-block ${shapeClass} ${cat.color} px-3 py-2 flex flex-wrap items-center gap-2 text-white cursor-grab">
+            <i class="fa-solid ${cat.icon} text-xs text-white/80"></i>
+            <span class="text-xs font-bold">${def.label}</span>
+            ${inputsHtml}
+            ${controlsHtml}
+          </div>
+        `;
+      }
+
+      // Container Block (Hat / C-Block / If-Else)
+      const childrenHtml = (node.children && node.children.length > 0)
+        ? node.children.map(child => renderBlockNode(child)).join('')
+        : `<div class="text-[11px] text-slate-400/80 italic py-2 px-3 border border-dashed border-slate-600/60 rounded-lg">Перетащите блоки внутрь...</div>`;
+
+      let elseSectionHtml = '';
+      if (def.type === 'c-block-else') {
+        const elseChildrenHtml = (node.elseChildren && node.elseChildren.length > 0)
+          ? node.elseChildren.map(child => renderBlockNode(child)).join('')
+          : `<div class="text-[11px] text-slate-400/80 italic py-2 px-3 border border-dashed border-slate-600/60 rounded-lg">Блоки для ветки «иначе»...</div>`;
+
+        elseSectionHtml = `
+          <div class="${cat.color} px-3 py-1 text-xs font-bold text-white flex items-center gap-1.5">
+            <i class="fa-solid fa-code-branch text-[10px]"></i> Иначе (else)
+          </div>
+          <div class="pl-4 pr-2 py-2 bg-slate-950/45 border-l-4 ${cat.border} space-y-2 min-h-[44px]"
+               ondragover="handleSlotDragOver(event)"
+               ondragleave="handleSlotDragLeave(event)"
+               ondrop="handleSlotDrop(event, '${node.id}', 'else')">
+            ${elseChildrenHtml}
+          </div>
+        `;
+      }
+
+      return `
+        <div draggable="true"
+             ondragstart="handleExistingDragStart(event, '${node.id}')"
+             class="scratch-block ${shapeClass} overflow-hidden border border-white/15">
+          <!-- Top Header Bar -->
+          <div class="${cat.color} px-3 py-2 flex flex-wrap items-center gap-2 text-white cursor-grab">
+            <i class="fa-solid ${cat.icon} text-xs text-white/90"></i>
+            <span class="text-xs font-extrabold">${def.label}</span>
+            ${inputsHtml}
+            ${def.suffix ? `<span class="text-xs font-bold">${def.suffix}</span>` : ''}
+            ${controlsHtml}
+          </div>
+
+          <!-- Inner Slot -->
+          <div class="pl-4 pr-2 py-2.5 bg-slate-950/45 border-l-4 ${cat.border} space-y-2 min-h-[48px]"
+               ondragover="handleSlotDragOver(event)"
+               ondragleave="handleSlotDragLeave(event)"
+               ondrop="handleSlotDrop(event, '${node.id}', 'main')">
+            ${childrenHtml}
+          </div>
+
+          ${elseSectionHtml}
+
+          <!-- Bottom Cap of C-Block -->
+          <div class="${cat.color} h-3 w-full opacity-95"></div>
+        </div>
+      `;
+    }
+
+    // 6. TREE MANIPULATION HELPERS
+    function findNodeAndParent(tree, id, parent = null, branch = 'root') {
+      for (let i = 0; i < tree.length; i++) {
+        if (tree[i].id === id) {
+          return { node: tree[i], list: tree, index: i, parent, branch };
+        }
+        if (tree[i].children) {
+          const found = findNodeAndParent(tree[i].children, id, tree[i], 'main');
+          if (found) return found;
+        }
+        if (tree[i].elseChildren) {
+          const found = findNodeAndParent(tree[i].elseChildren, id, tree[i], 'else');
+          if (found) return found;
+        }
+      }
+      return null;
+    }
+
+    function isDescendant(parentNode, targetId) {
+      if (!parentNode) return false;
+      if (parentNode.id === targetId) return true;
+      const inMain = (parentNode.children || []).some(c => isDescendant(c, targetId));
+      const inElse = (parentNode.elseChildren || []).some(c => isDescendant(c, targetId));
+      return inMain || inElse;
+    }
+
+    function addBlockToRoot(defKey) {
+      saveHistory();
+      const newBlock = createBlockInstance(defKey);
+      // Smart auto-nesting: if adding a stack block and there's an event hat block at the bottom, put it inside!
+      const def = BLOCK_DEFS[defKey];
+      if (def.type !== 'hat' && workspaceTree.length > 0) {
+        const lastRoot = workspaceTree[workspaceTree.length - 1];
+        if (BLOCK_DEFS[lastRoot.defKey].type === 'hat') {
+          lastRoot.children.push(newBlock);
+          renderWorkspace();
+          return;
+        }
+      }
+      workspaceTree.push(newBlock);
+      renderWorkspace();
+    }
+
+    function updateBlockValue(id, field, value) {
+      const found = findNodeAndParent(workspaceTree, id);
+      if (found) {
+        found.node.values[field] = value;
+        updateLuaCode();
+      }
+    }
+
+    function deleteBlock(id) {
+      saveHistory();
+      const found = findNodeAndParent(workspaceTree, id);
+      if (found) {
+        found.list.splice(found.index, 1);
+        renderWorkspace();
+      }
+    }
+
+    function moveBlock(id, direction) {
+      const found = findNodeAndParent(workspaceTree, id);
+      if (!found) return;
+      const newIndex = found.index + direction;
+      if (newIndex < 0 || newIndex >= found.list.length) return;
+      saveHistory();
+      const [item] = found.list.splice(found.index, 1);
+      found.list.splice(newIndex, 0, item);
+      renderWorkspace();
+    }
+
+    // 7. DRAG & DROP HANDLERS
+    function handlePaletteDragStart(e, defKey) {
+      e.stopPropagation();
+      draggedBlockType = defKey;
+      draggedExistingId = null;
+      e.dataTransfer.effectAllowed = 'copy';
+    }
+
+    function handleExistingDragStart(e, id) {
+      e.stopPropagation();
+      draggedExistingId = id;
+      draggedBlockType = null;
+      e.dataTransfer.effectAllowed = 'move';
+    }
+
+    function handleWorkspaceDragOver(e) {
+      e.preventDefault();
+      document.getElementById('workspaceCanvas').classList.add('drop-active');
+    }
+
+    function handleWorkspaceDragLeave(e) {
+      document.getElementById('workspaceCanvas').classList.remove('drop-active');
+    }
+
+    function handleWorkspaceDrop(e) {
+      e.preventDefault();
+      e.stopPropagation();
+      document.getElementById('workspaceCanvas').classList.remove('drop-active');
+
+      if (draggedBlockType) {
+        saveHistory();
+        workspaceTree.push(createBlockInstance(draggedBlockType));
+        draggedBlockType = null;
+        renderWorkspace();
+      } else if (draggedExistingId) {
+        const found = findNodeAndParent(workspaceTree, draggedExistingId);
+        if (found) {
+          saveHistory();
+          const [moved] = found.list.splice(found.index, 1);
+          workspaceTree.push(moved);
+          draggedExistingId = null;
+          renderWorkspace();
+        }
+      }
+    }
+
+    function handleSlotDragOver(e) {
+      e.preventDefault();
+      e.stopPropagation();
+      e.currentTarget.classList.add('drop-active');
+    }
+
+    function handleSlotDragLeave(e) {
+      e.stopPropagation();
+      e.currentTarget.classList.remove('drop-active');
+    }
+
+    function handleSlotDrop(e, targetContainerId, branch) {
+      e.preventDefault();
+      e.stopPropagation();
+      e.currentTarget.classList.remove('drop-active');
+
+      const targetFound = findNodeAndParent(workspaceTree, targetContainerId);
+      if (!targetFound) return;
+      const targetArray = branch === 'else' ? targetFound.node.elseChildren : targetFound.node.children;
+
+      if (draggedBlockType) {
+        saveHistory();
+        targetArray.push(createBlockInstance(draggedBlockType));
+        draggedBlockType = null;
+        renderWorkspace();
+      } else if (draggedExistingId) {
+        if (draggedExistingId === targetContainerId) return;
+        const sourceFound = findNodeAndParent(workspaceTree, draggedExistingId);
+        if (!sourceFound) return;
+        // Prevent dropping a parent inside its own child
+        if (isDescendant(sourceFound.node, targetContainerId)) return;
+
+        saveHistory();
+        const [moved] = sourceFound.list.splice(sourceFound.index, 1);
+        targetArray.push(moved);
+        draggedExistingId = null;
+        renderWorkspace();
+      }
+    }
+
+    // 8. LUA CODE GENERATOR & SYNTAX HIGHLIGHTER
+    function compileNodes(nodes, indentLevel = 0) {
+      const indent = '  '.repeat(indentLevel);
+      return nodes.map(node => {
+        const def = BLOCK_DEFS[node.defKey];
+        if (!def) return '';
+        const bodyLua = node.children && node.children.length > 0
+          ? compileNodes(node.children, indentLevel + 1)
+          : '';
+        const elseLua = node.elseChildren && node.elseChildren.length > 0
+          ? compileNodes(node.elseChildren, indentLevel + 1)
+          : '';
+        return def.compile(node, indent, bodyLua, elseLua);
+      }).join('\n');
+    }
+
+    function generateRawLua() {
+      const modName = document.getElementById('modNameInput').value.trim() || 'MyEvertechMod';
+      const author = document.getElementById('modAuthorInput').value.trim() || 'Engineer';
+
+      const header = [
+        `-- ==========================================`,
+        `-- Mod: ${modName}`,
+        `-- Author: ${author}`,
+        `-- Generated with Evertech Scratch Builder`,
+        `-- API Docs: https://evertechsandbox.com/evertech/docs/`,
+        `-- ==========================================\n\n`
+      ].join('\n');
+
+      if (workspaceTree.length === 0) {
+        return header + `-- Добавьте блоки в рабочую область слева,\n-- чтобы автоматически сгенерировать Lua-код.\n`;
+      }
+
+      return header + compileNodes(workspaceTree, 0).trimEnd() + '\n';
+    }
+
+    function highlightLua(code) {
+      let escaped = code
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+
+      // Comments
+      escaped = escaped.replace(/(--.*)/g, '<span class="lua-com">$1</span>');
+      // Strings
+      escaped = escaped.replace(/(".*?")/g, '<span class="lua-str">$1</span>');
+      // Keywords
+      escaped = escaped.replace(/\b(function|end|if|then|else|elseif|while|for|do|local|return|and|or|not|true|false|nil)\b/g, '<span class="lua-kw">$1</span>');
+      // Evertech API namespaces
+      escaped = escaped.replace(/\b(world|block|motor|piston|thruster|player|ui|input|math|vec3|print)\b/g, '<span class="lua-api">$1</span>');
+      // Numbers
+      escaped = escaped.replace(/\b(\d+(\.\d+)?)\b/g, '<span class="lua-num">$1</span>');
+
+      return escaped;
+    }
+
+    function updateLuaCode() {
+      const rawLua = generateRawLua();
+      const outputEl = document.getElementById('luaCodeOutput');
+      outputEl.innerHTML = highlightLua(rawLua);
+      const lineCount = rawLua.split('\n').length;
+      document.getElementById('lineCountLabel').textContent = `${lineCount} строк`;
+    }
+
+    // 9. CLIPBOARD & ZIP EXPORT FUNCTIONALITY
+    function showToast(message, type = 'success') {
+      const container = document.getElementById('toastContainer');
+      const toast = document.createElement('div');
+      const bg = type === 'success'
+        ? 'bg-emerald-600 border-emerald-400 text-white'
+        : 'bg-sky-600 border-sky-400 text-white';
+
+      toast.className = `${bg} border px-4 py-3 rounded-xl shadow-2xl text-xs font-bold flex items-center gap-2.5 transform transition-all duration-300 translate-y-2 opacity-0`;
+      toast.innerHTML = `<i class="fa-solid ${type === 'success' ? 'fa-circle-check' : 'fa-circle-info'} text-sm"></i><span>${message}</span>`;
+      container.appendChild(toast);
+
+      requestAnimationFrame(() => {
+        toast.classList.remove('translate-y-2', 'opacity-0');
+      });
+
+      setTimeout(() => {
+        toast.classList.add('translate-y-2', 'opacity-0');
+        setTimeout(() => toast.remove(), 300);
+      }, 2800);
+    }
+
+    // Copy to clipboard using reliable textarea fallback for iFrame compatibility
+    function copyLuaToClipboard() {
+      const rawLua = generateRawLua();
+      const textarea = document.createElement('textarea');
+      textarea.value = rawLua;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      try {
+        document.execCommand('copy');
+        showToast('Lua-код скопирован в буфер обмена!');
+      } catch (err) {
+        showToast('Не удалось скопировать код', 'info');
+      }
+      document.body.removeChild(textarea);
+    }
+
+    // Export complete .ZIP package with JSZip
+    async function exportModAsZip() {
+      const rawLua = generateRawLua();
+      const modName = (document.getElementById('modNameInput').value.trim() || 'MyEvertechMod').replace(/[^a-zA-Z0-9_-]/g, '_');
+      const author = document.getElementById('modAuthorInput').value.trim() || 'Engineer';
+
+      const zip = new JSZip();
+      const modFolder = zip.folder(modName);
+
+      // 1. main.lua
+      modFolder.file('main.lua', rawLua);
+
+      // 2. mod.json
+      const manifest = {
+        name: modName,
+        version: '1.0.0',
+        author: author,
+        description: 'Created with Evertech Scratch Visual Mod Builder',
+        entry: 'main.lua',
+        apiVersion: '1.0'
+      };
+      modFolder.file('mod.json', JSON.stringify(manifest, null, 2));
+
+      // 3. README.txt
+      const readme = [
+        `=== ${modName} ===`,
+        `Автор: ${author}`,
+        `Создано в визуальном редакторе Evertech Scratch`,
+        ``,
+        `ИНСТРУКЦИЯ ПО УСТАНОВКЕ:`,
+        `1. Скопируйте папку "${modName}" в директорию модов Evertech Sandbox (папка Mods/).`,
+        `2. Запустите игру и активируйте мод в меню модов.`,
+        `3. Документация Evertech API: https://evertechsandbox.com/evertech/docs/`
+      ].join('\r\n');
+      modFolder.file('README.txt', readme);
+
+      const blob = await zip.generateAsync({ type: 'blob' });
+      triggerDownload(blob, `${modName}.zip`);
+      showToast(`Архив ${modName}.zip успешно скачан!`);
+    }
+
+    function downloadSingleLua() {
+      const rawLua = generateRawLua();
+      const modName = (document.getElementById('modNameInput').value.trim() || 'main').replace(/[^a-zA-Z0-9_-]/g, '_');
+      const blob = new Blob([rawLua], { type: 'text/plain;charset=utf-8' });
+      triggerDownload(blob, `${modName}.lua`);
+      showToast(`Файл ${modName}.lua скачан!`);
+    }
+
+    function triggerDownload(blob, filename) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    function escapeHtmlAttr(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/"/g, '&quot;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+    }
+
+    function loadPreset(presetKey) {
+      if (!presetKey || !PRESETS[presetKey]) return;
+      saveHistory();
+      workspaceTree = PRESETS[presetKey]();
+      renderWorkspace();
+      showToast('Шаблон загружен в рабочую область!', 'info');
+    }
+
+    // 10. EVENT LISTENERS & INITIALIZATION
+    document.getElementById('blockSearch').addEventListener('input', renderPalette);
+    document.getElementById('modNameInput').addEventListener('input', updateLuaCode);
+    document.getElementById('modAuthorInput').addEventListener('input', updateLuaCode);
+    document.getElementById('copyCodeBtn').addEventListener('click', copyLuaToClipboard);
+    document.getElementById('exportZipBtn').addEventListener('click', exportModAsZip);
+    document.getElementById('downloadLuaBtn').addEventListener('click', downloadSingleLua);
+
+    document.getElementById('loadPresetBtn').addEventListener('click', () => {
+      const key = document.getElementById('presetSelect').value;
+      if (key) loadPreset(key);
+    });
+
+    document.getElementById('undoBtn').addEventListener('click', () => {
+      if (historyStack.length === 0) {
+        showToast('Нечего отменять', 'info');
+        return;
+      }
+      workspaceTree = JSON.parse(historyStack.pop());
+      renderWorkspace();
+      showToast('Действие отменено', 'info');
+    });
+
+    document.getElementById('clearBtn').addEventListener('click', () => {
+      if (workspaceTree.length === 0) return;
+      saveHistory();
+      workspaceTree = [];
+      renderWorkspace();
+      showToast('Рабочая область очищена', 'info');
+    });
+
+    // Boot initial UI with a clean starter setup
+    renderCategoryTabs();
+    renderPalette();
+    workspaceTree = PRESETS.thruster();
+    renderWorkspace();
+  </script>
+</body>
+</html>
